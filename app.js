@@ -1,3 +1,22 @@
+// ==================== CẤU HÌNH FIREBASE (DÁN CONFIG CỦA BẠN VÀO ĐÂY) ====================
+const FIREBASE_CONFIG = {
+  apiKey: "PASTE_YOUR_API_KEY",
+  authDomain: "PASTE_YOUR_PROJECT.firebaseapp.com",
+  projectId: "PASTE_YOUR_PROJECT_ID",
+  storageBucket: "PASTE_YOUR_PROJECT.appspot.com",
+  messagingSenderId: "PASTE_YOUR_SENDER_ID",
+  appId: "PASTE_YOUR_APP_ID"
+};
+
+let fbAuth = null;
+let fbDb = null;
+let currentUser = null;
+let authMode = 'login'; // 'login' | 'register'
+
+function isFirebaseConfigured() {
+  return FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith('PASTE_');
+}
+
 // ==================== IT GLOSSARY DATABASE ====================
     let IT_GLOSSARY = Array.isArray(window.IT_GLOSSARY_DATA) ? window.IT_GLOSSARY_DATA : [];
 
@@ -546,6 +565,7 @@
       saveStorage(STORAGE_KEYS.saved, state.saved);
       updateSaveIcon();
       if (state.tab === 'saved') renderSaved();
+      pushSavedToCloud();
     }
 
     function addHistory(src, tgt, srcLang, tgtLang, type) {
@@ -612,6 +632,7 @@
           saveStorage(STORAGE_KEYS.saved, state.saved);
           updateSaveIcon();
           renderSaved();
+          pushSavedToCloud();
           showToast('Đã xóa mục đã lưu');
         });
       });
@@ -667,7 +688,6 @@
     }
 
     // ==================== GLOSSARY TAB ====================
-    // ==================== GLOSSARY TAB ====================
     function isGlossaryTermSaved(en) {
       return state.saved.some(s => s.src.toLowerCase() === en.toLowerCase() && s.srcLang === 'en');
     }
@@ -691,6 +711,7 @@
       saveStorage(STORAGE_KEYS.saved, state.saved);
       updateSaveIcon();
       renderGlossary();
+      pushSavedToCloud();
     }
 
     function renderGlossary() {
@@ -917,6 +938,8 @@
       });
       document.getElementById('saveBtn').addEventListener('click', toggleSaveCurrent);
 
+
+
       // Glossary filters
       document.getElementById('glossarySearch').addEventListener('input', renderGlossary);
       document.getElementById('glossaryCategoryFilter').addEventListener('change', renderGlossary);
@@ -928,6 +951,7 @@
         saveStorage(STORAGE_KEYS.saved, []);
         updateSaveIcon();
         renderSaved();
+        pushSavedToCloud();
         showToast('Đã xóa tất cả mục đã lưu');
       });
       document.getElementById('clearHistoryBtn').addEventListener('click', () => {
@@ -956,7 +980,7 @@
 
       // Keyboard shortcuts
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape') closeTermModal();
+        if (e.key === 'Escape') { closeTermModal(); closeAuthModal(); }
         if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
           e.preventDefault();
           clearTimeout(debounceTimer);
@@ -971,4 +995,251 @@
       setupVoiceInput();
     }
 
+
+    // ==================== FIREBASE AUTH & CLOUD SYNC ====================
+    function mergeSavedLists(localList, cloudList) {
+      const map = new Map();
+      [...cloudList, ...localList].forEach(item => {
+        if (!item || !item.src) return;
+        const key = `${item.src.trim().toLowerCase()}|${item.srcLang || 'en'}`;
+        if (!map.has(key) || (item.ts || 0) > (map.get(key).ts || 0)) {
+          map.set(key, item);
+        }
+      });
+      return Array.from(map.values()).sort((a, b) => (b.ts || 0) - (a.ts || 0));
+    }
+
+    function setSyncStatus(text, isError = false) {
+      const el = document.getElementById('syncStatusText');
+      if (!el) return;
+      el.textContent = text;
+      el.className = isError
+        ? 'text-[11px] text-red-600 dark:text-red-400 mt-0.5'
+        : 'text-[11px] text-emerald-600 dark:text-emerald-400 mt-0.5';
+    }
+
+    async function pushSavedToCloud() {
+      if (!currentUser || !fbDb) return;
+      try {
+        setSyncStatus('Đang đồng bộ lên mây...');
+        await fbDb.collection('users').doc(currentUser.uid).set({
+          saved: state.saved,
+          updatedAt: Date.now(),
+          email: currentUser.email || ''
+        }, { merge: true });
+        setSyncStatus(`Đã đồng bộ (${state.saved.length} mục)`);
+      } catch (e) {
+        setSyncStatus('Lỗi đồng bộ đám mây', true);
+      }
+    }
+
+    async function syncWithCloudOnLogin(user) {
+      if (!user || !fbDb) return;
+      try {
+        setSyncStatus('Đang tải từ vựng đã lưu...');
+        const docRef = fbDb.collection('users').doc(user.uid);
+        const snap = await docRef.get();
+        const cloudSaved = snap.exists && Array.isArray(snap.data().saved) ? snap.data().saved : [];
+        state.saved = mergeSavedLists(state.saved, cloudSaved);
+        saveStorage(STORAGE_KEYS.saved, state.saved);
+        updateSaveIcon();
+        if (state.tab === 'saved') renderSaved();
+        if (state.tab === 'glossary') renderGlossary();
+        await docRef.set({
+          saved: state.saved,
+          updatedAt: Date.now(),
+          email: user.email || ''
+        }, { merge: true });
+        setSyncStatus(`Đã đồng bộ (${state.saved.length} mục)`);
+      } catch (e) {
+        setSyncStatus('Không thể tải dữ liệu đám mây', true);
+      }
+    }
+
+    function updateAccountUI(user) {
+      currentUser = user;
+      const avatarEl = document.getElementById('accountAvatar');
+      const labelEl = document.getElementById('accountBtnLabel');
+      const loggedOut = document.getElementById('authLoggedOutView');
+      const loggedIn = document.getElementById('authLoggedInView');
+      const notice = document.getElementById('firebaseSetupNotice');
+
+      if (notice) notice.classList.toggle('hidden', isFirebaseConfigured());
+
+      if (user) {
+        const displayName = user.displayName || (user.email ? user.email.split('@')[0] : 'Tài khoản');
+        const initial = displayName.charAt(0).toUpperCase();
+        if (labelEl) labelEl.textContent = displayName;
+        if (user.photoURL) {
+          if (avatarEl) avatarEl.innerHTML = `<img src="${escapeHtml(user.photoURL)}" alt="" class="w-full h-full object-cover" />`;
+          document.getElementById('profileAvatar').innerHTML = `<img src="${escapeHtml(user.photoURL)}" alt="" class="w-full h-full object-cover" />`;
+        } else {
+          if (avatarEl) avatarEl.textContent = initial;
+          document.getElementById('profileAvatar').textContent = initial;
+        }
+        document.getElementById('profileName').textContent = displayName;
+        document.getElementById('profileEmail').textContent = user.email || '';
+        loggedOut.classList.add('hidden');
+        loggedIn.classList.remove('hidden');
+      } else {
+        if (labelEl) labelEl.textContent = 'Đăng nhập';
+        if (avatarEl) avatarEl.innerHTML = `<svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>`;
+        if (loggedOut) loggedOut.classList.remove('hidden');
+        if (loggedIn) loggedIn.classList.add('hidden');
+      }
+    }
+
+    function openAuthModal() {
+      const err = document.getElementById('authErrorMsg');
+      if (err) err.classList.add('hidden');
+      const modal = document.getElementById('authModal');
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function closeAuthModal() {
+      const modal = document.getElementById('authModal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function setAuthMode(mode) {
+      authMode = mode;
+      const loginTab = document.getElementById('authTabLogin');
+      const regTab = document.getElementById('authTabRegister');
+      const submitBtn = document.getElementById('emailAuthSubmitBtn');
+      const activeCls = 'py-1.5 rounded-lg bg-white dark:bg-[#1e1f20] text-[#1a73e8] dark:text-[#8ab4f8] shadow-sm transition-colors';
+      const inactiveCls = 'py-1.5 rounded-lg text-[#5f6368] dark:text-[#9aa0a6] transition-colors';
+      loginTab.className = mode === 'login' ? activeCls : inactiveCls;
+      regTab.className = mode === 'register' ? activeCls : inactiveCls;
+      submitBtn.textContent = mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản';
+      document.getElementById('authErrorMsg').classList.add('hidden');
+    }
+
+    function showAuthError(msg) {
+      const el = document.getElementById('authErrorMsg');
+      el.textContent = msg;
+      el.classList.remove('hidden');
+    }
+
+    function initFirebaseAndAuth() {
+      const accountBtn = document.getElementById('accountBtn');
+      if (!accountBtn) return;
+
+      accountBtn.addEventListener('click', openAuthModal);
+      document.getElementById('closeAuthModalBtn').addEventListener('click', closeAuthModal);
+      document.getElementById('authModal').addEventListener('click', (e) => {
+        if (e.target.id === 'authModal') closeAuthModal();
+      });
+      document.getElementById('authTabLogin').addEventListener('click', () => setAuthMode('login'));
+      document.getElementById('authTabRegister').addEventListener('click', () => setAuthMode('register'));
+
+      // Export / Import JSON backup (always works!)
+      document.getElementById('exportBackupBtn').addEventListener('click', () => {
+        const blob = new Blob([JSON.stringify({ saved: state.saved, exportedAt: new Date().toISOString() }, null, 2)], { type: 'application/json' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = 'it_translate_saved_backup.json';
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+        URL.revokeObjectURL(url);
+        showToast('Đã xuất file sao lưu .json');
+      });
+
+      document.getElementById('importBackupInput').addEventListener('change', (e) => {
+        const file = e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          try {
+            const data = JSON.parse(reader.result);
+            const list = Array.isArray(data) ? data : (Array.isArray(data.saved) ? data.saved : []);
+            if (list.length === 0) {
+              showToast('File không có từ vựng nào');
+              return;
+            }
+            state.saved = mergeSavedLists(state.saved, list);
+            saveStorage(STORAGE_KEYS.saved, state.saved);
+            updateSaveIcon();
+            if (state.tab === 'saved') renderSaved();
+            if (state.tab === 'glossary') renderGlossary();
+            pushSavedToCloud();
+            showToast(`Đã nhập & gộp ${list.length} mục`);
+          } catch (err) {
+            showToast('File sao lưu không hợp lệ');
+          }
+          e.target.value = '';
+        };
+        reader.readAsText(file);
+      });
+
+      document.getElementById('googleSignInBtn').addEventListener('click', async () => {
+        if (!fbAuth) {
+          showAuthError('Bạn cần dán FIREBASE_CONFIG ở đầu file app.js trước khi đăng nhập Google.');
+          return;
+        }
+        try {
+          const provider = new firebase.auth.GoogleAuthProvider();
+          await fbAuth.signInWithPopup(provider);
+          closeAuthModal();
+          showToast('Đăng nhập Google thành công!');
+        } catch (err) {
+          if (err.code === 'auth/popup-blocked' || err.code === 'auth/operation-not-supported-in-this-environment') {
+            const provider = new firebase.auth.GoogleAuthProvider();
+            fbAuth.signInWithRedirect(provider);
+          } else {
+            showAuthError(err.message || 'Không thể đăng nhập bằng Google.');
+          }
+        }
+      });
+
+      document.getElementById('emailAuthForm').addEventListener('submit', async (e) => {
+        e.preventDefault();
+        if (!fbAuth) {
+          showAuthError('Bạn cần dán FIREBASE_CONFIG ở đầu file app.js trước khi đăng nhập.');
+          return;
+        }
+        const email = document.getElementById('authEmail').value.trim();
+        const password = document.getElementById('authPassword').value;
+        try {
+          if (authMode === 'login') {
+            await fbAuth.signInWithEmailAndPassword(email, password);
+            showToast('Đăng nhập thành công!');
+          } else {
+            await fbAuth.createUserWithEmailAndPassword(email, password);
+            showToast('Tạo tài khoản thành công!');
+          }
+          closeAuthModal();
+        } catch (err) {
+          showAuthError(err.message || 'Sai thông tin hoặc lỗi kết nối.');
+        }
+      });
+
+      document.getElementById('syncNowBtn').addEventListener('click', () => {
+        if (currentUser) syncWithCloudOnLogin(currentUser);
+      });
+
+      document.getElementById('signOutBtn').addEventListener('click', async () => {
+        if (fbAuth) await fbAuth.signOut();
+        showToast('Đã đăng xuất');
+        closeAuthModal();
+      });
+
+      updateAccountUI(null);
+
+      if (!isFirebaseConfigured() || typeof firebase === 'undefined') return;
+      try {
+        if (!firebase.apps.length) firebase.initializeApp(FIREBASE_CONFIG);
+        fbAuth = firebase.auth();
+        fbDb = firebase.firestore();
+        fbAuth.onAuthStateChanged((user) => {
+          updateAccountUI(user);
+          if (user) syncWithCloudOnLogin(user);
+        });
+      } catch (e) {
+        console.warn('Firebase init error:', e);
+      }
+    }
+
     init();
+    initFirebaseAndAuth();
