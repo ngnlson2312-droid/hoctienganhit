@@ -1,11 +1,12 @@
 // ==================== CẤU HÌNH FIREBASE (DÁN CONFIG CỦA BẠN VÀO ĐÂY) ====================
 const FIREBASE_CONFIG = {
-  apiKey: "PASTE_YOUR_API_KEY",
-  authDomain: "PASTE_YOUR_PROJECT.firebaseapp.com",
-  projectId: "PASTE_YOUR_PROJECT_ID",
-  storageBucket: "PASTE_YOUR_PROJECT.appspot.com",
-  messagingSenderId: "PASTE_YOUR_SENDER_ID",
-  appId: "PASTE_YOUR_APP_ID"
+  apiKey: "AIzaSyAdxvncCeqyR3OYDXlESqKyvFzfNfq6Cj0",
+  authDomain: "it-translate-bun.firebaseapp.com",
+  projectId: "it-translate-bun",
+  storageBucket: "it-translate-bun.firebasestorage.app",
+  messagingSenderId: "804508423897",
+  appId: "1:804508423897:web:18575168101445c32010c8",
+  measurementId: "G-T78SJ0KFQG"
 };
 
 let fbAuth = null;
