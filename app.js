@@ -667,6 +667,32 @@
     }
 
     // ==================== GLOSSARY TAB ====================
+    // ==================== GLOSSARY TAB ====================
+    function isGlossaryTermSaved(en) {
+      return state.saved.some(s => s.src.toLowerCase() === en.toLowerCase() && s.srcLang === 'en');
+    }
+
+    function toggleSaveGlossaryTerm(item) {
+      const idx = state.saved.findIndex(s => s.src.toLowerCase() === item.en.toLowerCase() && s.srcLang === 'en');
+      if (idx >= 0) {
+        state.saved.splice(idx, 1);
+        showToast(`Đã bỏ lưu "${item.en}"`);
+      } else {
+        state.saved.unshift({
+          id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+          src: item.en,
+          tgt: item.vi,
+          srcLang: 'en',
+          tgtLang: 'vi',
+          ts: Date.now()
+        });
+        showToast(`Đã lưu "${item.en}"`);
+      }
+      saveStorage(STORAGE_KEYS.saved, state.saved);
+      updateSaveIcon();
+      renderGlossary();
+    }
+
     function renderGlossary() {
       const q = document.getElementById('glossarySearch').value.trim().toLowerCase();
       const cat = document.getElementById('glossaryCategoryFilter').value;
@@ -688,19 +714,37 @@
         return;
       }
 
-      grid.innerHTML = filtered.map(item => `
+      grid.innerHTML = filtered.map(item => {
+        const saved = isGlossaryTermSaved(item.en);
+        return `
         <div class="bg-white dark:bg-[#1e1f20] rounded-xl border border-[#dadce0] dark:border-[#3c4043] p-4 hover:border-[#1a73e8] dark:hover:border-[#8ab4f8] transition-colors cursor-pointer gloss-card flex flex-col justify-between" data-en="${escapeHtml(item.en)}">
           <div>
             <div class="flex items-start justify-between gap-2">
               <span class="font-mono font-semibold text-base text-[#1a73e8] dark:text-[#8ab4f8]">${escapeHtml(item.en)}</span>
-              <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#e8f0fe] text-[#1967d2] dark:bg-[#1e3a5f] dark:text-[#8ab4f8] shrink-0">${escapeHtml(CATEGORY_LABELS[item.cat] || item.cat)}</span>
+              <div class="flex items-center gap-1.5 shrink-0">
+                <span class="text-[10px] font-medium px-2 py-0.5 rounded-full bg-[#e8f0fe] text-[#1967d2] dark:bg-[#1e3a5f] dark:text-[#8ab4f8]">${escapeHtml(CATEGORY_LABELS[item.cat] || item.cat)}</span>
+                <button type="button" class="gloss-star-btn p-1 rounded-full hover:bg-[#f1f3f4] dark:hover:bg-[#303134] transition-colors" data-en="${escapeHtml(item.en)}" title="${saved ? 'Bỏ lưu' : 'Lưu thuật ngữ'}" aria-label="${saved ? 'Bỏ lưu' : 'Lưu thuật ngữ'}">
+                  <svg class="w-4 h-4" viewBox="0 0 24 24" fill="${saved ? '#fbbc04' : 'none'}" stroke="${saved ? '#fbbc04' : '#9aa0a6'}" stroke-width="2">
+                    <polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>
+                  </svg>
+                </button>
+              </div>
             </div>
             <div class="text-[11px] font-mono text-[#5f6368] dark:text-[#9aa0a6] mt-0.5">${escapeHtml(item.ipa)} (${escapeHtml(item.pos)}.)</div>
             <div class="text-sm font-semibold mt-1.5 text-[#202124] dark:text-[#e3e3e3]">${escapeHtml(item.vi)}</div>
           </div>
           <div class="mt-2.5 pt-2 border-t border-[#f1f3f4] dark:border-[#303134] text-xs text-[#5f6368] dark:text-[#9aa0a6] line-clamp-2">${escapeHtml(item.exEn)}</div>
         </div>
-      `).join('');
+      `;
+      }).join('');
+
+      grid.querySelectorAll('.gloss-star-btn').forEach(btn => {
+        btn.addEventListener('click', (e) => {
+          e.stopPropagation();
+          const found = IT_GLOSSARY.find(x => x.en === btn.dataset.en);
+          if (found) toggleSaveGlossaryTerm(found);
+        });
+      });
 
       grid.querySelectorAll('.gloss-card').forEach(card => {
         card.addEventListener('click', () => {
