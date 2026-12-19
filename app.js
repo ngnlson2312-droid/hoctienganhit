@@ -917,18 +917,6 @@
       });
       document.getElementById('saveBtn').addEventListener('click', toggleSaveCurrent);
 
-      // Sample buttons
-      document.querySelectorAll('.sample-btn').forEach(btn => {
-        btn.addEventListener('click', () => {
-          state.srcLang = 'en';
-          state.tgtLang = 'vi';
-          updateLangButtons();
-          sourceInput.value = btn.dataset.sample;
-          updateCharCount();
-          runTranslation(true);
-        });
-      });
-
       // Glossary filters
       document.getElementById('glossarySearch').addEventListener('input', renderGlossary);
       document.getElementById('glossaryCategoryFilter').addEventListener('change', renderGlossary);
