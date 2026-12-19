@@ -1107,11 +1107,19 @@ function isFirebaseConfigured() {
       const loginTab = document.getElementById('authTabLogin');
       const regTab = document.getElementById('authTabRegister');
       const submitBtn = document.getElementById('emailAuthSubmitBtn');
+      const nameInput = document.getElementById('authDisplayName');
+      const confirmInput = document.getElementById('authConfirmPassword');
+      const isReg = mode === 'register';
       const activeCls = 'py-1.5 rounded-lg bg-white dark:bg-[#1e1f20] text-[#1a73e8] dark:text-[#8ab4f8] shadow-sm transition-colors';
       const inactiveCls = 'py-1.5 rounded-lg text-[#5f6368] dark:text-[#9aa0a6] transition-colors';
-      loginTab.className = mode === 'login' ? activeCls : inactiveCls;
-      regTab.className = mode === 'register' ? activeCls : inactiveCls;
-      submitBtn.textContent = mode === 'login' ? 'Đăng nhập' : 'Tạo tài khoản';
+      loginTab.className = isReg ? inactiveCls : activeCls;
+      regTab.className = isReg ? activeCls : inactiveCls;
+      submitBtn.textContent = isReg ? 'Tạo tài khoản' : 'Đăng nhập';
+      if (nameInput) nameInput.classList.toggle('hidden', !isReg);
+      if (confirmInput) {
+        confirmInput.classList.toggle('hidden', !isReg);
+        confirmInput.required = isReg;
+      }
       document.getElementById('authErrorMsg').classList.add('hidden');
     }
 
@@ -1202,12 +1210,22 @@ function isFirebaseConfigured() {
         }
         const email = document.getElementById('authEmail').value.trim();
         const password = document.getElementById('authPassword').value;
+        const displayName = (document.getElementById('authDisplayName')?.value || '').trim();
+        const confirmPassword = document.getElementById('authConfirmPassword')?.value || '';
+        if (authMode === 'register' && password !== confirmPassword) {
+          showAuthError('Mật khẩu nhập lại không khớp.');
+          return;
+        }
         try {
           if (authMode === 'login') {
             await fbAuth.signInWithEmailAndPassword(email, password);
             showToast('Đăng nhập thành công!');
           } else {
-            await fbAuth.createUserWithEmailAndPassword(email, password);
+            const cred = await fbAuth.createUserWithEmailAndPassword(email, password);
+            if (displayName && cred.user) {
+              await cred.user.updateProfile({ displayName });
+              updateAccountUI(cred.user);
+            }
             showToast('Tạo tài khoản thành công!');
           }
           closeAuthModal();
